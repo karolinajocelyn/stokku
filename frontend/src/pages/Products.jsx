@@ -59,7 +59,6 @@ export default function Products() {
 
   return (
     <>
-      <h2>Produk</h2>
       {error && <div className="error">{error}</div>}
 
       <div className="card">
@@ -83,7 +82,7 @@ export default function Products() {
       </div>
 
       <div className="card">
-        <form className="inline" onSubmit={(e) => { e.preventDefault(); setPage(1); setSearch(query); }}>
+        <form className="inline search-form" onSubmit={(e) => { e.preventDefault(); setPage(1); setSearch(query); }}>
           <input placeholder="Cari nama atau SKU" value={query} onChange={(e) => setQuery(e.target.value)} />
           <button className="secondary">Cari</button>
         </form>

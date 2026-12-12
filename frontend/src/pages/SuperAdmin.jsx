@@ -27,10 +27,8 @@ export default function SuperAdmin() {
 
   return (
     <>
-      <h2>Semua Tenant (Konsol SaaS Provider)</h2>
       {error && <div className="error">{error}</div>}
       <div className="card">
-        <p className="muted">Total {rows.length} toko memakai 1 aplikasi dan 1 database yang sama.</p>
         <table>
           <thead><tr><th>Toko</th><th>Slug</th><th>User</th><th>Daftar</th><th>Paket</th><th>Status</th><th></th></tr></thead>
           <tbody>
@@ -57,6 +55,7 @@ export default function SuperAdmin() {
           </tbody>
         </table>
       </div>
+      <p className="muted tenant-count">{rows.length} toko</p>
     </>
   );
 }

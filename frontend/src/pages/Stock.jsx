@@ -43,7 +43,6 @@ export default function Stock() {
 
   return (
     <>
-      <h2>Stok Masuk / Keluar</h2>
       {error && <div className="error">{error}</div>}
       {message && <div className="ok">{message}</div>}
       <div className="card">

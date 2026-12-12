@@ -24,7 +24,6 @@ export default function Settings() {
 
   return (
     <>
-      <h2>Pengaturan Toko</h2>
       {error && <div className="error">{error}</div>}
       {message && <div className="ok">{message}</div>}
       <div className="card">

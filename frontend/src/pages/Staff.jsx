@@ -42,7 +42,6 @@ export default function Staff() {
 
   return (
     <>
-      <h2>Staf Toko</h2>
       {error && <div className="error">{error}</div>}
       <div className="card">
         <form className="inline" onSubmit={add}>

@@ -46,7 +46,6 @@ export default function Categories() {
 
   return (
     <>
-      <h2>Kategori</h2>
       {error && <div className="error">{error}</div>}
       <div className="card">
         <form className="inline" onSubmit={add}>

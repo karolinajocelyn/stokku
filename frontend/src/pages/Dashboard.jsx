@@ -14,8 +14,6 @@ export default function Dashboard() {
 
   return (
     <>
-      <h2>Dashboard</h2>
-      <p className="muted">{data.cached ? 'Data dari cache Redis (maks. 60 detik)' : 'Data langsung dari database'}</p>
       <div className="grid">
         <div className="stat"><div className="label">Jumlah produk</div><div className="value">{data.totalProducts}</div></div>
         <div className="stat"><div className="label">Jumlah kategori</div><div className="value">{data.totalCategories}</div></div>
