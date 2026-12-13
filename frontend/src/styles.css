@@ -110,6 +110,7 @@ td.actions button { min-height: 31px; padding: 6px 10px; font-size: 11px; }
 .hero::before { position: absolute; z-index: -1; top: 17%; right: 4%; width: 370px; height: 370px; border-radius: 50%; background: radial-gradient(circle, #dbeafe 0, #eff6ff70 50%, transparent 72%); content: ''; }
 .hero h1 { max-width: 650px; margin: 90px 0 18px; color: #111827; font-size: clamp(42px, 6vw, 64px); line-height: 1.04; letter-spacing: -2.5px; }
 .hero p { max-width: 570px; color: #4b5563; font-size: 17px; line-height: 1.7; }
+.hero-notice { max-width: 570px; margin: 22px 0 0; }
 .hero .buttons { display: flex; gap: 11px; margin-top: 29px; }
 .hero .buttons a { display: inline-flex; align-items: center; justify-content: center; min-height: 45px; padding: 0 19px; border: 1px solid var(--primary); border-radius: 9px; font-size: 13px; font-weight: 650; text-decoration: none; }
 .hero .buttons a.primary { background: var(--primary); color: #fff; box-shadow: 0 6px 16px #2563eb30; }

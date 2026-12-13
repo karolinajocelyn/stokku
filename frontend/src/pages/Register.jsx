@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
-import { useAuth } from '../auth.jsx';
 
 const toSlug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
 export default function Register() {
-  const { saveLogin } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ storeName: '', slug: '', ownerName: '', email: '', password: '' });
   const [error, setError] = useState('');
@@ -19,9 +17,11 @@ export default function Register() {
     setError('');
     setBusy(true);
     try {
-      const data = await api('/auth/register-tenant', { method: 'POST', body: form });
-      saveLogin(data);
-      navigate('/dashboard');
+      await api('/auth/register-tenant', { method: 'POST', body: form });
+      navigate('/', {
+        replace: true,
+        state: { notice: 'Akun dan toko berhasil dibuat. Silakan pilih Masuk untuk login.' },
+      });
     } catch (err) {
       setError(err.message);
     } finally {
