@@ -2,6 +2,16 @@
 
 StokKu adalah prototipe aplikasi **Software as a Service (SaaS)** untuk membantu UMKM mengelola inventaris toko. Beberapa toko menggunakan aplikasi dan infrastruktur yang sama, dengan data inventaris dipisahkan berdasarkan tenant.
 
+## Anggota Kelompok
+
+**Kelompok: Berawan**
+
+Karolina Jocelyn &mdash; 2306221762  
+Micheline Wijaya Limbergh &mdash; 2306207013  
+Nisrina Annaisha Sarnadi &mdash; 2306275960  
+Rizqya Az Zahra Putri &mdash; 2306244936  
+Vincent Davis Leonard Tjoeng &mdash; 2306275014
+
 ## Alamat aplikasi
 
 - **Cloud:** [http://stokku.duckdns.org](http://stokku.duckdns.org)
