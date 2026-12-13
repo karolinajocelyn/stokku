@@ -1,198 +1,85 @@
 # Arsitektur StokKu
 
-Dokumen ini menjelaskan kode prototipe saat ini. Deployment cloud masih perlu dibuktikan. Tujuan/status ada di [PROJECT.md](PROJECT.md), panduan menjalankan di [README.md](README.md).
+StokKu adalah aplikasi SaaS inventaris dengan model **shared application, shared database**. Banyak toko menggunakan satu deployment; setiap toko menjadi tenant dan data inventarisnya dibatasi menggunakan identitas tenant. Dokumen ini menjelaskan arsitektur aplikasi dan batas sumber daya deployment demonstrasi.
 
-## Model layanan dan tenancy
+## Alamat dan deployment
 
-StokKu adalah SaaS bagi toko: pengguna mengakses browser, pengelola mengurus aplikasi dan database. Target deployment memakai VM cloud (IaaS), dengan OS dan aplikasi dikelola tim.
+- Alamat cloud demonstrasi: [http://stokku.duckdns.org](http://stokku.duckdns.org)
+- Alamat lokal melalui Docker Compose: [http://localhost](http://localhost)
+- Server pengembangan frontend Vite: [http://localhost:5173](http://localhost:5173)
 
-**Satu toko = satu tenant.** Semua toko berbagi aplikasi dan tabel dengan kolom `tenant_id`. Satu server PostgreSQL memuat **dua database logis berdasarkan service**, `auth_db` dan `inventory_db`. Tidak ada database terpisah untuk setiap toko.
-
-Model ini menghemat resource dan memungkinkan provisioning cukup dengan membuat tenant dan owner. Konsekuensinya, isolasi logis harus benar dan resource dipakai bersama. Model aplikasi/database terpisah juga dapat dipakai pada SaaS; pemilihan model adalah trade-off.
+Alamat DuckDNS menunjuk ke IP publik VM AWS Academy. Jika IP berubah setelah VM dinyalakan kembali, catatan DuckDNS harus diperbarui. Akses cloud saat ini memakai HTTP tanpa sertifikat HTTPS.
 
 ## Diagram komponen
 
 ```mermaid
-flowchart TB
-    browser[Browser: Owner / Staff / Superadmin]
-    subgraph vm[Target: satu VM cloud dengan Docker Compose]
-        gateway[Nginx :80 + frontend React statis]
-        auth[auth-service]
-        inv1[inventory-service replika 1]
-        inv2[inventory-service replika 2]
-        redis[(Redis: cache, status, paket)]
-        subgraph postgres[Satu server PostgreSQL]
-            authdb[(auth_db)]
-            invdb[(inventory_db + RLS)]
-        end
-        volume[Volume pgdata]
-        gateway -->|auth, users, tenant, admin| auth
-        gateway -->|API inventaris| inv1
-        gateway -->|API inventaris| inv2
-        auth --> authdb
-        inv1 --> invdb
-        inv2 --> invdb
+flowchart LR
+    browser[Browser]
+    subgraph vm[VM AWS Academy: Docker Compose]
+        gateway[Nginx gateway :80\nFrontend React statis]
+        auth[Auth service\nNode.js + Express]
+        inv[Inventory service\nNode.js + Express, 2 replika]
+        pg[(PostgreSQL 16\nauth_db + inventory_db)]
+        redis[(Redis 7)]
+        gateway -->|API akun dan tenant| auth
+        gateway -->|API inventaris| inv
+        auth --> pg
+        inv --> pg
         auth --> redis
-        inv1 --> redis
-        inv2 --> redis
-        postgres --- volume
+        inv --> redis
     end
-    browser -->|HTTP pada konfigurasi bawaan| gateway
+    browser -->|HTTP| gateway
 ```
 
-Diagram menunjukkan koneksi yang digunakan kode. Kedua service memakai role database yang sama, sehingga pemisahan database belum menjadi pembatas hak akses yang kuat antar-service.
+Nginx menyajikan hasil build React dan menjadi satu-satunya port aplikasi yang dipublikasikan ke host, yaitu port 80. Nginx meneruskan API akun dan tenant ke auth service serta API inventaris ke inventory service. Permintaan inventaris dibagikan ke dua replika service. PostgreSQL dan Redis berada di jaringan internal Compose, tanpa port host yang dipublikasikan.
 
-## Komponen dan alasan teknologi
+## Komponen
 
-| Komponen | Tanggung jawab | Alasan |
-| --- | --- | --- |
-| React + Vite | Halaman, form, navigasi berdasarkan role | UI browser dan build aset statis sederhana |
-| Nginx | Frontend statis, routing API, rate limit, load balancing | Satu alamat akses dan reverse proxy |
-| Node.js + Express 5 | REST identitas/tenant dan inventaris | Satu bahasa dengan frontend, route JSON/async mudah diikuti |
-| PostgreSQL 16 | Data relasional, transaksi, constraint, RLS | Relasi produk-kategori-stok dan isolasi baris |
-| Redis 7 | Dashboard, distribusi status/paket tenant | Dapat dibaca kedua service/replika |
-| JWT + bcryptjs | Token identitas bertanda tangan, hash password | Verifikasi lintas service; password bukan plaintext |
-| Docker Compose | Menjalankan seluruh container | Konfigurasi lokal dan VM dapat dibagikan tim |
-
-Dua service memisahkan fungsi platform dan bisnis. Untuk CRUD kecil, monolith juga layak; microservices bukan syarat SaaS.
-
-## Routing dan jaringan
-
-| Jalur | Tujuan |
+| Komponen | Fungsi |
 | --- | --- |
-| `/` dan halaman SPA | React statis, fallback `index.html` |
-| `/api/auth`, `/api/users`, `/api/tenant`, `/api/admin` | `auth:3000` |
-| `/api/` lainnya | `inventory:3000` |
-| `/api/ping` | Inventory; hostname untuk demo |
+| React + Vite | Antarmuka toko, dashboard, formulir, dan navigasi berdasarkan peran pengguna. Vite menyediakan server frontend lokal untuk pengembangan. |
+| Nginx | Menyajikan frontend, merutekan API, membatasi laju permintaan per IP, dan membagi permintaan inventaris. |
+| Auth service | Pendaftaran toko, login, akun staf, pengaturan tenant, dan administrasi superadmin. |
+| Inventory service | Kategori, produk, ringkasan dashboard, transaksi stok, dan riwayat stok. Terdiri dari dua replika Compose. |
+| PostgreSQL 16 | Menyimpan data relasional pada database logis `auth_db` dan `inventory_db`. |
+| Redis 7 | Cache dashboard dan data tenant yang digunakan layanan. |
+| Docker Compose | Menjalankan layanan sebagai container pada lingkungan lokal atau VM. |
 
-Hanya gateway memublikasikan port host (`80:80`). PostgreSQL dan Redis ada di jaringan internal Compose. Setiap service mempunyai `/health` internal pada port 3000; endpoint ini tidak dipetakan sebagai health publik tersendiri oleh Nginx.
+## Alur permintaan
 
-Rate limit adalah 20 request/detik per IP dengan burst 40. Ini belum menjamin pembagian CPU/memori/throughput yang adil per tenant. Reverse proxy tambahan memerlukan penyesuaian penentuan IP klien tepercaya.
+1. Pengguna membuka aplikasi melalui browser dan Nginx.
+2. Untuk pendaftaran atau login, Nginx meneruskan permintaan ke auth service.
+3. Auth service memeriksa atau menyimpan akun dan tenant di `auth_db`, lalu mengembalikan token JWT.
+4. Browser menyertakan JWT pada permintaan API berikutnya.
+5. Untuk data inventaris, inventory service memverifikasi token, mengambil `tenant_id`, lalu mengakses `inventory_db` dengan konteks tenant.
+6. PostgreSQL menerapkan filter RLS pada tabel inventaris yang dilindungi. Redis dipakai untuk cache yang relevan.
+7. Respons kembali melalui Nginx ke browser.
 
-## Provisioning dan login
+## SaaS dan pemisahan tenant
 
-1. `POST /api/auth/register-tenant` menerima data toko dan owner.
-2. Auth-service membuat tenant dan owner dalam satu transaksi `auth_db`.
-3. Password di-hash bcrypt. Status/paket ditulis ke Redis setelah commit.
-4. Profil publik dan JWT dikembalikan; penambahan staf memakai endpoint berbeda.
-5. Login memeriksa email/password serta status tenant di `auth_db`, lalu menandatangani JWT satu jam.
+Satu toko adalah satu tenant. Semua toko berbagi layanan dan tabel database; tidak dibuat deployment atau database terpisah untuk setiap toko. Informasi tenant pada sesi pengguna menjadi dasar pembatasan data.
 
-JWT memuat `sub` (ID user), `tenant_id`, `role`, dan `plan`. Superadmin memiliki tenant NULL. Email unik global; satu akun belum mendukung keanggotaan di banyak toko.
+Pada `inventory_db`, tabel kategori, produk, dan pergerakan stok memiliki `tenant_id` dan kebijakan PostgreSQL Row-Level Security (RLS). Layanan mengatur konteks tenant dalam transaksi database, sedangkan constraint dan foreign key komposit menjaga relasi kategori, produk, dan pergerakan stok tetap berada di tenant yang sama. Role aplikasi PostgreSQL bukan superuser sehingga RLS dapat berlaku pada akses aplikasi.
 
-## Alur membaca produk
+`auth_db` menyimpan tenant dan pengguna. Akses pada database ini dibatasi melalui logika layanan dan pemeriksaan peran; RLS tidak diterapkan pada tabel identitas. Dengan demikian, perlindungan data akun dan tenant bergantung pada otorisasi auth service.
 
-```mermaid
-sequenceDiagram
-    participant B as Browser
-    participant G as Nginx
-    participant I as Inventory service
-    participant R as Redis
-    participant D as inventory_db
-    B->>G: GET /api/products + Bearer JWT
-    G->>I: Teruskan ke upstream
-    I->>I: Verifikasi JWT, ambil tenant_id
-    I->>R: Baca status dan paket
-    R-->>I: Nilai atau key tidak ditemukan
-    Note over I: Key status kosong belum ditolak (known issue)
-    I->>D: BEGIN dan set_config('app.tenant_id', tenantId, true)
-    I->>D: SELECT dengan filter tenant
-    Note over D: RLS turut membatasi baris
-    D-->>I: Produk tenant terkait
-    I->>D: COMMIT
-    I-->>B: JSON melalui gateway
-```
+## Data dan fitur yang dicakup
 
-`withTenant()` memakai satu koneksi pool selama transaksi. `set_config(..., true)` membuat konteks tenant lokal untuk transaksi tersebut. Error memicu rollback, lalu koneksi dikembalikan ke pool.
-
-## Isolasi tenant
-
-| Mekanisme | Implementasi dan batas |
+| Data/fitur | Penyimpanan atau perilaku |
 | --- | --- |
-| Tenant dari JWT | Middleware memverifikasi tanda tangan dan mengisi `req.tenantId`; token staf terhapus belum dicabut |
-| Filter aplikasi | Tenant berasal dari middleware, bukan body; tabel identitas mengandalkan filter dan otorisasi ini |
-| PostgreSQL RLS | `USING`/`WITH CHECK` pada categories, products, stock_movements; tidak ada RLS pada `auth_db` |
-| Role database | `app_user` bukan superuser/pemilik tabel; koneksi superuser dapat melewati RLS |
-| FK komposit | Relasi kategori/produk mencakup `tenant_id` dan `id`, mencegah referensi lintas toko |
-| Cache per tenant | Dashboard memakai `tenant:{tenantId}:dashboard`; pemulihan cache-miss status/paket belum andal |
+| Tenant dan pengguna | `auth_db`; password disimpan dalam bentuk hash bcrypt. |
+| Kategori dan produk | `inventory_db`; nama kategori dan SKU unik di dalam tenant. |
+| Stok | Saldo produk serta riwayat pergerakan barang; saldo tidak boleh negatif. |
+| Dashboard | Ringkasan inventaris, dengan cache per tenant di Redis. |
+| Paket dan status toko | Informasi tenant pada layanan autentikasi; paket Free dan Pro tersedia sebagai pengaturan aplikasi. |
+| Branding toko | Nama, URL logo, dan warna utama disimpan sebagai konfigurasi tenant. |
 
-Policy RLS membandingkan kolom tenant dengan `NULLIF(current_setting('app.tenant_id', true), '')::uuid`. Tanpa konteks, SELECT tidak melihat baris; INSERT lintas tenant ditolak.
+## Batas sumber daya dan operasional
 
-RLS melindungi dari kesalahan query jika role dan konteks transaksi benar. RLS tidak melindungi dari backend yang diambil alih, pemegang kredensial database yang mengganti konteks tenant, atau superuser.
+Deployment demonstrasi menggunakan AWS Academy Learner Lab dengan sesi sekitar empat jam. Ketika sesi berakhir, VM dapat berhenti dan aplikasi tidak tersedia sampai VM serta container dijalankan kembali. IP publik VM dapat berubah setelah restart, sehingga alamat DuckDNS perlu diperbarui dengan IP terbaru.
 
-Upload foto/object storage belum ada. Logo hanya berupa URL; isolasi folder upload belum dapat diklaim.
+Semua container berjalan pada satu VM: gateway, kedua replika inventory service, auth service, PostgreSQL, dan Redis berbagi CPU, memori, jaringan, serta penyimpanan VM. Dua replika membantu membagi permintaan inventory selama VM beroperasi, tetapi tidak memberikan high availability jika VM atau gateway gagal. Tidak ada autoscaling.
 
-## Model data
+Database menggunakan volume Docker pada VM. Volume mempertahankan data saat container database diganti selama volume dan VM tetap tersedia, tetapi tidak menggantikan backup eksternal atau pemulihan bencana. Batas waktu lab dan masa hidup resource AWS Academy juga membatasi ketersediaan aplikasi.
 
-### auth_db
-
-| Tabel | Isi dan aturan |
-| --- | --- |
-| `tenants` | UUID, nama, slug unik, paket free/pro, status active/suspended, URL logo, warna |
-| `users` | UUID, tenant, nama, email unik global, hash password, role |
-
-Satu tenant memiliki banyak user. Constraint memastikan hanya superadmin memiliki tenant NULL. RLS belum aktif pada kedua tabel; query staf/settings memakai filter tenant dan pemeriksaan role aplikasi.
-
-### inventory_db
-
-```mermaid
-erDiagram
-    CATEGORIES |o--o{ PRODUCTS : "tenant_id + category_id"
-    PRODUCTS ||--o{ STOCK_MOVEMENTS : "tenant_id + product_id"
-    CATEGORIES {
-        uuid id PK
-        uuid tenant_id
-        text name
-    }
-    PRODUCTS {
-        uuid id PK
-        uuid tenant_id
-        uuid category_id FK
-        text sku
-        text name
-        numeric price
-        int stock
-    }
-    STOCK_MOVEMENTS {
-        uuid id PK
-        uuid tenant_id
-        uuid product_id FK
-        text type
-        int qty
-        uuid created_by
-    }
-```
-
-Kategori produk boleh NULL. Nama kategori dan SKU unik per tenant, bukan global. Harga/stok tidak boleh negatif; qty movement harus positif. Tidak ada FK lintas database dari tenant/created_by inventory ke `auth_db`. Menghapus produk ikut menghapus riwayat stok (`ON DELETE CASCADE`).
-
-## Stok, cache, dan konsistensi
-
-Transaksi stok memakai `SELECT ... FOR UPDATE` untuk mengunci produk, memeriksa saldo, memperbarui stok, dan mencatat movement dalam satu transaksi. Perubahan paralel pada stok produk yang sama tidak saling menimpa.
-
-Dashboard di-cache 60 detik per tenant. Cache dihapus setelah perubahan produk/stok serta tambah/hapus kategori. Status/paket memakai key berbeda, ditulis saat provisioning, perubahan admin, dan startup auth-service.
-
-PostgreSQL/Redis tidak berada dalam satu transaksi terdistribusi. Jika Redis gagal setelah commit, respons bisa gagal meski database sudah berubah. Redis belum memiliki volume persisten. Pemulihan status/paket hilang ketika auth-service tetap berjalan belum andal; lihat known issues.
-
-## Permukaan API
-
-| API | Akses/fungsi |
-| --- | --- |
-| `POST /api/auth/register-tenant`, `POST /api/auth/login` | Publik: provisioning/login |
-| `GET /api/auth/me` | Login: profil sesi |
-| `GET/POST /api/users`, `PUT/DELETE /api/users/:id` | Owner: user tenant; DELETE khusus staf |
-| `GET /api/tenant/settings` | Pengguna tenant: baca konfigurasi |
-| `PUT /api/tenant/settings` | Owner: ubah konfigurasi |
-| `GET /api/admin/tenants`, `PATCH /api/admin/tenants/:id` | Superadmin: administrasi tenant |
-| `GET/POST /api/categories`, `PUT/DELETE /api/categories/:id` | Pengguna tenant: kategori |
-| `GET/POST /api/products`, `GET/PUT/DELETE /api/products/:id` | Pengguna tenant: produk, pencarian, pagination |
-| `GET/POST /api/stock-movements` | Pengguna tenant: transaksi/riwayat |
-| `GET /api/dashboard` | Pengguna tenant: ringkasan |
-
-## Ketersediaan dan batas deployment
-
-Compose meminta dua replika inventory, dengan upstream Nginx `inventory:3000`. Distribusi harus dibuktikan lewat hostname pada deployment aktual. Tanpa resolusi DNS dinamis, Nginx tidak otomatis mengikuti seluruh perubahan IP container; setelah recreate/scale, periksa upstream dan reload/restart gateway bila diperlukan.
-
-Dua replika memberi redundansi inventory saja. VM, gateway, auth-service, PostgreSQL, Redis masih titik kegagalan tunggal. Healthcheck HTTP menunjukkan proses merespons, bukan kesehatan lengkap database/Redis. Belum ada autoscaling atau bukti SLA.
-
-Volume `pgdata` mempertahankan data saat container diganti, tetapi bukan backup. Script backup tersedia; restore teruji, replikasi, observability per tenant, dan pemulihan bencana belum tersedia. HTTPS bawaan belum ada.
-
-Konfigurasi per tenant dan shared tenancy sudah tampak. Klaim SaaS maturity harus mengikuti definisi materi kuliah dan bukti, bukan hanya jumlah replika.
+Subdomain `stokku.duckdns.org` menyediakan nama teks untuk alamat VM. Konfigurasi sekarang menggunakan HTTP; lalu lintas web belum dienkripsi dengan HTTPS. Karena itu, deployment ini ditujukan untuk prototipe dan demonstrasi, bukan layanan produksi untuk data sensitif.
